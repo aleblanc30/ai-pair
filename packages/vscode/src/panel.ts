@@ -14,6 +14,16 @@ export type StarterPort = {
 export type ModeChoice = { id: string; label: string }
 
 /** What the panel asks of the pairing mode: set the next session's, and read it back. */
+/** Speech input: the mic held, let go, or (hands-free) clicked. */
+export type ListenPort = {
+  press(): void
+  release(): void
+  toggle(): void
+}
+
+/** What the mic is doing, for its button. */
+export type ListenView = { state: string; detail?: string; mode: "pushToTalk" | "handsFree" }
+
 export type ModePort = {
   set(id: string): void
   choice(): ModeChoice
@@ -76,6 +86,9 @@ type FromPanel =
   | { type: "typingSoundsToggle" }
   | { type: "typingSoundSet"; id: string }
   | { type: "typingSoundPreview"; id: string }
+  | { type: "listenDown" }
+  | { type: "listenUp" }
+  | { type: "listenToggle" }
 
 const MAX_LOG = 400
 
@@ -89,6 +102,10 @@ export class NarrationPanel implements PanelPort, KeysPort, vscode.WebviewViewPr
   mode?: ModePort
   voice?: VoicePanelPort
   switches?: SwitchPort
+  listen?: ListenPort
+  /** The agent's voice started or stopped sounding: hands-free listening waits it out. */
+  onSpeaking?: (speaking: boolean) => void
+  private listenView: ListenView = { state: "idle", mode: "pushToTalk" }
   private view?: vscode.WebviewView
   /** Everything posted so far, replayed when the view is (re)created. */
   private readonly log: PanelEvent[] = []
@@ -151,6 +168,19 @@ export class NarrationPanel implements PanelPort, KeysPort, vscode.WebviewViewPr
   /** The voice started or stopped sounding: the typing sounds step back while it does. Not logged. */
   showSpeaking(speaking: boolean): void {
     void this.view?.webview.postMessage({ type: "speaking", speaking })
+    this.onSpeaking?.(speaking)
+  }
+
+  /** What the mic heard: shown in the reply box, and sent from there once final, like a typed reply. */
+  showHeard(text: string, final: boolean): void {
+    if (final) this.reveal()
+    void this.view?.webview.postMessage({ type: "heard", text, final })
+  }
+
+  /** What the mic is doing. Not logged: only now matters. */
+  showListening(view: ListenView): void {
+    this.listenView = view
+    void this.view?.webview.postMessage({ type: "listenState", ...view })
   }
 
   /** The typing sounds were turned on or off, louder or softer, or another switch. Not logged: only now matters. */
@@ -217,6 +247,7 @@ export class NarrationPanel implements PanelPort, KeysPort, vscode.WebviewViewPr
         this.showVoiceStatus(this.voice?.status() ?? this.voiceStatus)
         if (this.typingSounds) this.showTypingSounds(this.typingSounds)
         this.showSwitchChoices()
+        this.showListening(this.listenView)
         return
       case "speed":
         this.speed.set(m.value)
@@ -251,6 +282,15 @@ export class NarrationPanel implements PanelPort, KeysPort, vscode.WebviewViewPr
         return
       case "typingSoundPreview":
         this.switches?.preview(m.id)
+        return
+      case "listenDown":
+        this.listen?.press()
+        return
+      case "listenUp":
+        this.listen?.release()
+        return
+      case "listenToggle":
+        this.listen?.toggle()
         return
       case "draft":
         // Typing a reply pauses playback, the way a pair stops when you start talking.

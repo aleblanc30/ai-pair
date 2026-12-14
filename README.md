@@ -93,6 +93,7 @@ account. While you pair:
 | write a part yourself      | **My turn**. The agent becomes the navigator and comments as you type. **Hand back** returns the turn, with your reply if you typed one      |
 | change the pace            | the speed menu (**1.0×**), from 0.4× to 3.0×. The voice speeds up with it, up to 2×                                                          |
 | hear it, not read it       | turn **Voice** on in the panel. It talks while it types, so your eyes stay on the code; the words still land in the history                  |
+| talk to it                 | hold the **mic** beside Send while you speak; what you say is transcribed on your machine and sent as your reply. On Linux, the microphone needs PortAudio (`libportaudio2`) |
 | hear it type               | turn **Key sounds** on. Its keystrokes sound like a mechanical keyboard, kept well under the voice; the arrow beside it picks the keyboard   |
 | finish                     | **End**, or tell the agent you're done. You can pair again anytime                                                                           |
 
@@ -227,6 +228,13 @@ code --install-extension ai-pair-*.vsix
 | `aiPair.typingSounds.enabled` | Play the agent's keystrokes as a mechanical keyboard. Off by default; the panel's keyboard button flips it. |
 | `aiPair.typingSounds.volume` | How loud, from 0 to 1 (0.5 by default). Always under the voice. |
 | `aiPair.typingSounds.switch` | Which switch's recordings: `holypanda`, `cream`, `alpaca`, `mxbrown`, `topre` or `buckling`. Or pick one by ear with the arrow by **Key sounds**. |
+| `aiPair.invoke.allow` | VS Code command ids the agent may `invoke` beyond the built-in view and debug commands, asked about like terminal commands. A trailing `*` matches by prefix. |
+| `aiPair.invoke.deny` | Command ids the agent may never `invoke`. |
+| `aiPair.invoke.debugWaitMs` | How long a debug command waits for the debugger to stop before the agent is told it's still running (default 10 000). |
+| `aiPair.listen.mode` | Speech input: `pushToTalk` (hold the panel's mic, default) or `handsFree` (click once; every utterance is sent until you click again). |
+| `aiPair.listen.headphones` | You hear the voice on headphones, so hands-free listening doesn't pause while it talks. |
+| `aiPair.listen.model` | The faster-whisper model that transcribes you (default `small`; `.en` variants for English only). Runs on this machine with uv, downloaded on first use. |
+| `aiPair.listen.language` | The language you speak (`en`, `fr`, …), or empty to detect it. |
 
 ## Troubleshooting
 

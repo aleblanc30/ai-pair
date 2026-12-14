@@ -132,6 +132,11 @@
         "command": "aiPair.askAboutSelection",
         "title": "Ask the Agent About the Selection",
         "category": "AI Pair"
+      },
+      {
+        "command": "aiPair.toggleListening",
+        "title": "Talk to the Agent (Start or Stop Listening)",
+        "category": "AI Pair"
       }
     ],
     "menus": {
@@ -195,6 +200,32 @@
           "minimum": 0,
           "maximum": 120000,
           "markdownDescription": "How long, in milliseconds, a debug command the agent invokes waits for the debugger to stop or end before the agent is told it's still running."
+        },
+        "aiPair.listen.mode": {
+          "type": "string",
+          "enum": ["pushToTalk", "handsFree"],
+          "enumDescriptions": ["Hold the mic button in the Pair panel while you talk, or run AI Pair: Talk to the Agent once to start and again to stop.", "Click the mic once: everything you say after is sent, one utterance at a time, until you click again."],
+          "default": "pushToTalk",
+          "scope": "application",
+          "markdownDescription": "How you talk to the agent. What you say is transcribed on this machine and sent as your reply; starting to talk pauses playback, as typing a reply does."
+        },
+        "aiPair.listen.headphones": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "markdownDescription": "You hear the agent's voice on headphones. In hands-free mode, listening otherwise pauses while the agent's voice sounds, so the microphone doesn't hear it."
+        },
+        "aiPair.listen.model": {
+          "type": "string",
+          "default": "small",
+          "scope": "application",
+          "markdownDescription": "The faster-whisper model that transcribes what you say: `tiny`, `base`, `small`, `medium`, `large-v3`, or an English-only `.en` variant (`small.en`). Larger is more accurate and slower; it's downloaded the first time it's used."
+        },
+        "aiPair.listen.language": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "markdownDescription": "The language you speak, as a code like `en` or `fr`, or empty to detect it on each utterance. Ignored by `.en` models."
         },
         "aiPair.workAheadBatches": {
           "type": "integer",

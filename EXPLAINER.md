@@ -170,7 +170,10 @@ lines to the extension:
 { "type": "error", "message": "…" }
 ```
 
-and takes commands on stdin: `{ "type": "arm" }`, `{ "type": "disarm" }`.
+and takes commands on stdin: `{ "type": "arm", "segment": bool }` and
+`{ "type": "disarm" }`. `segment` is hands-free: the worker cuts the audio
+into utterances itself. Without it, one utterance runs from arm to disarm.
+The microphone is open only while armed.
 
 The extension maps these onto paths that exist already:
 
@@ -179,19 +182,21 @@ The extension maps these onto paths that exist already:
   starts.
 - `partial` fills the panel's reply box, so the programmer sees what was
   heard.
-- `final` does what pressing Send does: `c.resume()` then
-  `c.userMessage(text, selection)`, with the editor selection attached
-  under the same rule as a typed reply. The agent receives an ordinary
-  `message` event and needs no protocol change.
-- An empty or garbled `final` (under two words, or the engine's
-  no-speech marker) resumes playback and sends nothing.
+- `final` puts the text in the reply box and sends it from there, the way
+  pressing Send does, so the editor selection is attached under the same
+  rule as a typed reply. The agent receives an ordinary `message` event and
+  needs no protocol change. Outside a session the text stays in the box.
+- An empty `final`, or one that is only the model's no-speech marker
+  (`[BLANK_AUDIO]`, `(silence)`), resumes playback and sends nothing. A
+  one-word answer ("Yes.") is sent.
 
 Two ways to talk:
 
-- **Push to talk** (default): hold a key (`aiPair.listen.hold`, a keybinding
-  on a command pair) or the panel's mic button. The worker is armed only
-  while it is held. This avoids picking up the agent's own voice from the
-  speakers.
+- **Push to talk** (default): hold the panel's mic button. VS Code gives
+  extensions no key-up events, so a key can't be held: the command
+  _AI Pair: Talk to the Agent_ starts listening, and running it again
+  stops and sends. The worker is armed only while the mic is held. This
+  avoids picking up the agent's own voice from the speakers.
 - **Hands-free**: the worker stays armed and segments speech with voice
   activity detection. Without echo cancellation the agent's voice would
   trigger it, so in this mode the worker is disarmed while the voice is
@@ -213,8 +218,13 @@ compared on a laptop CPU for latency on a 5-second utterance:
 - An NVIDIA Parakeet or Nemotron streaming model through ONNX (for example
   via `sherpa-onnx`), which would give partials.
 
-The choice is made by measurement, behind a `ListenPort` interface in
-`core/ports.ts` so the engine can change without touching the controller.
+v1 ships the first, with an energy-based voice activity detector against an
+adaptive noise floor (`Segmenter` in `listenWorker.py`), which is enough in
+a quiet room. Settings: `aiPair.listen.mode`, `.headphones`, `.model`
+(default `small`) and `.language` (empty: detect). The worker starts, and
+the first time downloads its packages and model, on the first press of the
+mic. The logic between the worker and the session is `ListenFlow`
+(`listenFlow.ts`), which has no VS Code dependency and is unit-tested.
 
 Testing needs a real microphone. The cloud workspace this was planned in has
 none, so the worker protocol and the extension wiring get unit tests with a

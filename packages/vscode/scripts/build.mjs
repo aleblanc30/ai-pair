@@ -29,6 +29,7 @@ await esbuild.build({ ...common, format: "esm", entryPoints: ["src/voiceWorker.t
 // The Chatterbox workers are Python, run by uv beside the extension: copied as they are.
 fs.copyFileSync("src/chatterboxWorker.py", "dist/chatterboxWorker.py")
 fs.copyFileSync("src/chatterboxTorchWorker.py", "dist/chatterboxTorchWorker.py")
+fs.copyFileSync("src/listenWorker.py", "dist/listenWorker.py")
 // The relay tells agents the extension's version.
 const { version } = JSON.parse(fs.readFileSync("package.json", "utf8"))
 await esbuild.build({

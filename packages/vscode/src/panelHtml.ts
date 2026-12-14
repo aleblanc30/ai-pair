@@ -18,6 +18,7 @@ const ICONS = {
   swap: svg('<path d="M7 7h11l-3-3M17 17H6l3 3"/>'),
   exit: svg('<path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h11"/>'),
   send: svg('<path d="M4 12l16-8-6 16-2.5-6.5z"/>'),
+  mic: svg('<rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0013 0M12 17.5V21"/>'),
   play: svg('<path d="M8 5l11 7-11 7z"/>'),
   speaker: svg('<path d="M11 5L6 9H3v6h3l5 4zM15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13"/>', "speaker-on"),
   speakerOff: svg('<path d="M11 5L6 9H3v6h3l5 4zM16 9l6 6M22 9l-6 6"/>', "speaker-off"),
@@ -257,6 +258,11 @@ export function panelHtml(cspSource: string): string {
     background: var(--vscode-sideBar-background, var(--vscode-input-background)); border: 1px solid var(--vscode-input-border, var(--border));
   }
   #compose-row:focus-within { border-color: var(--vscode-focusBorder); }
+  /* The mic: red while it hears, dimmed while it transcribes or loads, struck through on trouble. */
+  #mic.listening, #mic.hearing { color: var(--vscode-errorForeground); }
+  #mic.hearing { opacity: 1; }
+  #mic.transcribing, #mic.loading, #mic.waiting { opacity: .55; }
+  #mic.error { color: var(--vscode-editorWarning-foreground); }
   #reply {
     flex: 1; min-width: 0; box-sizing: border-box; resize: none; border: none; outline: none; padding: 4px 0; margin: 0;
     font: inherit; font-size: 13px; line-height: 1.4; background: transparent; color: var(--vscode-input-foreground, var(--fg));
@@ -388,6 +394,7 @@ export function panelHtml(cspSource: string): string {
       <div id="attach"><span>With selection</span><a id="attach-ref"></a><button id="attach-x" class="quiet" aria-label="Don't send the selection" data-tip="Don't send the selection">×</button></div>
       <div id="compose-row">
         <textarea id="reply" rows="1" aria-label="Reply to the agent" placeholder="Reply to the agent…"></textarea>
+        <button id="mic" class="quiet" aria-label="Talk" data-tip="Hold to talk: what you say is sent as your reply">${ICONS.mic}</button>
         <button id="send" class="quiet" aria-label="Send" data-tip="Send (Enter)">${ICONS.send}</button>
       </div>
 
@@ -409,7 +416,7 @@ export function panelHtml(cspSource: string): string {
     voice: $("voice"), voiceToggle: $("voice-toggle"), voicePick: $("voice-pick"), voiceMenu: $("voice-menu"), voiceStatus: $("voice-status"),
     keysMenu: $("keys-menu"),
     keys: $("keys"), keysToggle: $("keys-toggle"), keysPick: $("keys-pick"),
-    reply: $("reply"), send: $("send"), attach: $("attach"), attachRef: $("attach-ref"), attachX: $("attach-x"),
+    reply: $("reply"), send: $("send"), mic: $("mic"), attach: $("attach"), attachRef: $("attach-ref"), attachX: $("attach-x"),
     run: $("run"), runLabel: $("run-label"), runCmd: $("run-cmd"), runGo: $("run-go"), runProgram: $("run-program"), runAll: $("run-all"), runSkip: $("run-skip"),
     history: $("history"), tip: $("tip"),
   };
@@ -981,6 +988,14 @@ export function panelHtml(cspSource: string): string {
       case "openMenu": if (!document.body.classList.contains("active")) menuCtl[e.menu]?.open(); return;
       case "typingSounds": setTypingSounds(e); return;
       case "speaking": speaking = e.speaking; syncKeysLevel(); return;
+      case "heard":
+        // What the mic heard goes into the reply box; once final, it's sent as if typed and sent.
+        if (ui.reply.disabled) return;
+        ui.reply.value = e.text;
+        syncDraft();
+        if (e.final) sendReply();
+        return;
+      case "listenState": setListening(e); return;
       case "key": pressKey(e.text); return;
       case "keysPreview": void previewKeys(e.sounds); return;
 
@@ -1033,6 +1048,38 @@ export function panelHtml(cspSource: string): string {
     }
   });
   ui.send.onclick = sendReply;
+
+  // Push to talk holds the mic; hands-free turns listening on and off with a click.
+  let listenMode = "pushToTalk", micHeld = false;
+  function setListening(e) {
+    listenMode = e.mode;
+    ui.mic.className = "quiet " + e.state;
+    const tips = {
+      idle: listenMode === "handsFree" ? "Click to listen: each thing you say is sent as your reply" : "Hold to talk: what you say is sent as your reply",
+      loading: "Loading speech recognition…",
+      listening: listenMode === "handsFree" ? "Listening. Click to stop" : "Listening…",
+      hearing: "Hearing you…",
+      transcribing: "Transcribing…",
+      waiting: "Waiting for the agent's voice to finish",
+      error: "Speech input stopped: " + (e.detail || "see the AI Pair Listen output"),
+    };
+    setTip(ui.mic, tips[e.state] || tips.idle);
+    syncTip();
+  }
+  ui.mic.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    if (listenMode === "handsFree") { vscode.postMessage({ type: "listenToggle" }); return; }
+    micHeld = true;
+    ui.mic.setPointerCapture(e.pointerId);
+    vscode.postMessage({ type: "listenDown" });
+  });
+  const letGo = () => {
+    if (!micHeld) return;
+    micHeld = false;
+    vscode.postMessage({ type: "listenUp" });
+  };
+  ui.mic.addEventListener("pointerup", letGo);
+  ui.mic.addEventListener("pointercancel", letGo);
   ui.pause.onclick = () => vscode.postMessage({ type: paused ? "resume" : "pause" });
   ui.interrupt.onclick = () => vscode.postMessage({ type: "interrupt" });
   ui.turn.onclick = () => {

@@ -7,6 +7,8 @@ import { playDemo } from "./demo"
 import { VsCodeEditor } from "./editor"
 import { NarrationPanel } from "./panel"
 import { AgentStarter, registerServerProvider, setUpAgent, writeLauncher } from "./setup"
+import { ListenEngine } from "./listen"
+import type { ListenMode } from "./listenFlow"
 import { VoiceEngine, type VoiceModel } from "./voice"
 
 /** The switches whose recordings ship in media/keys, one folder each, as the picker names them. */
@@ -111,6 +113,18 @@ export function activate(context: vscode.ExtensionContext): Api {
   })
   panel.voice = voice
   controller.setVoice(voice)
+  const listen = new ListenEngine({
+    extensionPath: context.extensionPath,
+    panel,
+    controller,
+    config: () => ({
+      mode: config().get<ListenMode>("listen.mode", "pushToTalk") === "handsFree" ? "handsFree" : "pushToTalk",
+      headphones: config().get("listen.headphones", false),
+      model: config().get("listen.model", "small"),
+      language: config().get("listen.language", ""),
+    }),
+  })
+  panel.listen = listen
   if (config().get("voice.enabled", false)) voice.setEnabled(true)
   const typingSounds = () => {
     const chosen = config().get("typingSounds.switch", "holypanda")
@@ -177,6 +191,7 @@ export function activate(context: vscode.ExtensionContext): Api {
         controller.setConfirmCommands(config().get("confirmCommands", true))
       }
       if (e.affectsConfiguration("aiPair.invoke")) applyInvoke()
+      if (e.affectsConfiguration("aiPair.listen")) listen.configure()
       if (e.affectsConfiguration("aiPair.workAheadBatches")) controller.setWorkAhead(config().get("workAheadBatches", 2))
       if (e.affectsConfiguration("aiPair.voice.enabled")) voice.setEnabled(config().get("voice.enabled", false), true)
       if (e.affectsConfiguration("aiPair.voice.model")) voice.followModel(true)
@@ -204,6 +219,8 @@ export function activate(context: vscode.ExtensionContext): Api {
     }),
     vscode.commands.registerCommand("aiPair.endSession", () => controller.endSession()),
     vscode.commands.registerCommand("aiPair.focusReply", () => panel.focusReply()),
+    vscode.commands.registerCommand("aiPair.toggleListening", () => listen.toggle()),
+    listen,
     vscode.commands.registerCommand("aiPair.askAboutSelection", () => panel.focusReply()),
     { dispose: () => controller.disconnect() },
   )
