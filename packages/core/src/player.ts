@@ -27,6 +27,8 @@ export type Scene = {
   pointFar: boolean
   /** Commands the programmer allowed to run without asking, until the session ends: every one, or by program. */
   allowed: { all: boolean; programs: Set<string> }
+  /** Explain mode: no action may change or create a file. */
+  readOnly?: boolean
 }
 
 /**
@@ -433,6 +435,10 @@ export class Player {
     if (s.turn === "user" && !("point" in action)) {
       return fail("not_your_turn", "During the programmer's turn, beats may only talk and `point`.")
     }
+    if (s.readOnly) {
+      const refused = await this.readOnlyProblem(action)
+      if (refused) return refused
+    }
 
     // An action at the cursor brings the view back to it from the code last pointed at. A far jump
     // back gets a far move's pause, before anything happens there; one to another file has its own.
@@ -697,6 +703,28 @@ export class Player {
   }
 
   /** The file an action names, or the cursor's. */
+  /**
+   * Why an action can't play in Explain mode, if it can't: edits are refused, and so is naming a
+   * file that doesn't exist, since showing it would create it.
+   */
+  private async readOnlyProblem(action: Action): Promise<Outcome | undefined> {
+    if ("type" in action || "type_fast" in action || "delete" in action) {
+      return fail(
+        "invalid_action",
+        "Explain mode doesn't edit files. Show behaviour with `run` instead, or ask the programmer to start a Build session if the code should change.",
+      )
+    }
+    const target = "move" in action ? action.move : "select" in action ? action.select : "point" in action ? action.point : undefined
+    if (target?.file === undefined) return undefined
+    const file = this.resolvePath(target.file)
+    try {
+      await this.stage.editor.getText(file)
+    } catch {
+      return fail("invalid_action", `There's no file ${this.stage.editor.displayPath(file)}, and Explain mode doesn't create files.`)
+    }
+    return undefined
+  }
+
   private fileOf(target: { file?: string }): string | undefined {
     return target.file !== undefined ? this.resolvePath(target.file) : this.scene.cursor?.file
   }

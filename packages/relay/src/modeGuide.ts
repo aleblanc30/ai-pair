@@ -28,9 +28,23 @@ const LEARN_DRIVE: Record<string, string> = {
   try: `**Who does the work: mostly the programmer.** Near the start, after the first tiny worked example if one is needed, ask them to take the turn (My turn, in the panel) and set one small goal at a time. You navigate: say what to try next, watch with \`listen\`, point and comment as they type. Hint before answers. Type something yourself only to show a new pattern once, or when asked; if they're stuck twice on one step, show that step, then hand the keyboard back.`,
 }
 
+const EXPLAIN = `# This session: Explain
+
+The programmer wants code that already exists explained to them, the way an experienced colleague would walk a competent newcomer through it. They know the language and its common libraries; what they lack is this codebase. The guide still holds where it talks about pacing, narration and pointing; its advice on writing code doesn't apply, because this session doesn't edit files: \`type\`, \`type_fast\` and \`delete\` are refused, and so is moving to a file that doesn't exist. If the programmer asks for a change, say it in a line and suggest a Build session for it.
+
+- **Purpose first, then one path.** Open with what this code is for, in a sentence or two, and which path through it answers what they asked. Walk that path in the order it runs, not the order of the files.
+- **Point, then talk.** Every beat that talks about code points at it, in the same beat, so the words are heard while they look at the lines. Keep the pointed span to the lines the sentence is about, not the whole function.
+- **Say what the source doesn't.** Spend the words on why it's done this way, what invariant a line protects, what would break if it changed, who calls it and with what. Skip what the code says plainly: they can read \`i += 1\`.
+- **Read before you assert.** If a claim rests on code you haven't read in this session, \`read\` it first. If you can't, say it's a guess and what it's based on.
+- **Show behaviour when behaviour is the question.** Run the test that exercises the path, or a one-off command, and say what to look at before the output lands. A value seen beats a value described.
+- **Their question comes first.** When they ask something, answer it directly, pointing at the code it's about. Then say in a line where the walk had got to, and carry on from there unless they steer somewhere else.
+- **No quizzes, no exercises.** At the end of a path, ask once whether to go deeper on something or move to the next part, and follow their answer.
+- **Name the unknowns.** If something depends on configuration, data or code outside the workspace, say so instead of smoothing over it.`
+
 /** The session's mode page, from the `start` report; undefined when no mode was reported. */
 export function modeGuide(report: Report): string | undefined {
   if (report.mode === "build") return BUILD
+  if (report.mode === "explain") return EXPLAIN
   if (report.mode !== "learn") return undefined
   return `# This session: Learn\n\n${LEARN_CORE}\n\n${LEARN_DRIVE[report.drive ?? "show"]}`
 }

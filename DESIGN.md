@@ -117,7 +117,8 @@ mode**: one button showing the active mode's icon, opening a small
 menu here in the panel (like the speed menu). Bricks for _Build_ (get
 it done, shown as it goes), and for _Learn_ an eye (_Show me_), two
 people (_Together_), a pencil (_Let me try_): three splits of who does
-the work, each with a line saying what it means. It's picked per
+the work, each with a line saying what it means. A speech bubble for
+_Explain_ (walk me through existing code, change nothing). It's picked per
 session before it starts and remembered between them; the agent is
 told at the start, and the mode's page rides with its guide. The panel never
 hosts an agent: each stays its own app, with its own screen, model and

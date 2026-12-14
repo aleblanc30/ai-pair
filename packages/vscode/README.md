@@ -71,6 +71,7 @@ Beside **Start**, pick how the session pairs: **Build** (get it done,
 shown as it goes) or **Learn** (the agent teaches in small pieces), at
 three splits of who does the work: *Show me*, *Together* (a worked
 example, then you write the next one like it), *Let me try* (you drive).
+**Explain** walks you through existing code without editing it.
 The pick is remembered, fixed for the session, and told to the agent at
 the start, so you only say what the task is.
 

@@ -243,8 +243,9 @@ export type Report = {
   /**
    * The pairing mode the programmer picked for this session, fixed once it starts: in the
    * session's first report only. "learn" comes with `drive`: who does the work while learning.
+   * "explain" walks existing code for a competent programmer, and edits no files.
    */
-  mode?: "build" | "learn"
+  mode?: "build" | "learn" | "explain"
   /** With mode "learn": show = the agent drives and teaches, together = worked examples then the
    *  programmer tries the next one like it, try = the programmer drives, the agent navigates. */
   drive?: "show" | "together" | "try"

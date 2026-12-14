@@ -19,14 +19,16 @@ const SWITCHES: Record<string, { label: string; detail: string }> = {
   buckling: { label: "Buckling Spring", detail: "IBM Model M: loud, crisp, old-school" },
 }
 
-/** The pairing modes the panel offers: build it, or learn it at three splits of the work. */
-type ModeId = "build" | "learn-show" | "learn-together" | "learn-try"
-const MODES: Record<ModeId, { label: string; description: string; drive?: "show" | "together" | "try" }> = {
+/** The pairing modes the panel offers: build it, learn it at three splits of the work, or have it explained. */
+type ModeId = "build" | "learn-show" | "learn-together" | "learn-try" | "explain"
+const MODES: Record<ModeId, { label: string; description: string; drive?: "show" | "together" | "try"; kind?: "explain" }> = {
   build: { label: "Build", description: "Get it done; show me as you go" },
   "learn-show": { label: "Show me", description: "The agent drives and teaches", drive: "show" },
   "learn-together": { label: "Together", description: "A worked example, then I try the next one like it", drive: "together" },
   "learn-try": { label: "Let me try", description: "I drive; the agent navigates", drive: "try" },
+  explain: { label: "Explain", description: "Walk me through existing code; change nothing", kind: "explain" },
 }
+const MODE_IDS = Object.keys(MODES) as ModeId[]
 
 /** Returned from `activate`, for integration tests. */
 export type Api = { controller: Controller; playDemo: () => Promise<void>; launcher: string; ready: Promise<void> }
@@ -64,10 +66,10 @@ export function activate(context: vscode.ExtensionContext): Api {
   panel.starter = starter
   // The pairing mode: remembered across sessions, applied to the next one; a running session keeps its own.
   let modeId: ModeId =
-    (["build", "learn-show", "learn-together", "learn-try"] as ModeId[]).find((id) => id === context.globalState.get("aiPair.mode")) ?? "build"
+    MODE_IDS.find((id) => id === context.globalState.get("aiPair.mode")) ?? "build"
   const applyMode = (): void => {
     const mode = MODES[modeId]
-    controller.setMode(mode.drive ? "learn" : "build", mode.drive)
+    controller.setMode(mode.kind ?? (mode.drive ? "learn" : "build"), mode.drive)
     panel.showMode({ id: modeId, label: mode.label })
   }
   const setMode = (id: ModeId): void => {
@@ -77,7 +79,7 @@ export function activate(context: vscode.ExtensionContext): Api {
   }
   panel.mode = {
     set: (id) => {
-      const found = (["build", "learn-show", "learn-together", "learn-try"] as ModeId[]).find((m) => m === id)
+      const found = MODE_IDS.find((m) => m === id)
       if (found) setMode(found)
     },
     choice: () => ({ id: modeId, label: MODES[modeId].label }),

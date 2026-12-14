@@ -28,6 +28,7 @@ const ICONS = {
   show: svg('<path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
   together: svg('<circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><path d="M15.5 4.9a3.5 3.5 0 010 6.2M21 20c-.2-2.6-1.7-4.4-4-5.1"/>'),
   pencil: svg('<path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 013 3L8 19z"/><path d="M14.5 6.5l3 3"/>'),
+  explain: svg('<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/>'),
 }
 
 export function panelHtml(cspSource: string): string {
@@ -364,6 +365,7 @@ export function panelHtml(cspSource: string): string {
               <button role="menuitemradio" aria-checked="false" data-mode="learn-show" aria-label="Learn: Show me">${ICONS.show}<span class="mode-text"><span>Learn · Show me</span><span class="mode-desc">The agent drives and teaches</span></span></button>
               <button role="menuitemradio" aria-checked="false" data-mode="learn-together" aria-label="Learn: Together">${ICONS.together}<span class="mode-text"><span>Learn · Together</span><span class="mode-desc">A worked example, then you try the next one like it</span></span></button>
               <button role="menuitemradio" aria-checked="false" data-mode="learn-try" aria-label="Learn: Let me try">${ICONS.pencil}<span class="mode-text"><span>Learn · Let me try</span><span class="mode-desc">You drive; the agent navigates</span></span></button>
+              <button role="menuitemradio" aria-checked="false" data-mode="explain" aria-label="Explain">${ICONS.explain}<span class="mode-text"><span>Explain</span><span class="mode-desc">Walk me through existing code; change nothing</span></span></button>
             </div>
           </div>
           <div id="sound" role="group" aria-label="Sound">

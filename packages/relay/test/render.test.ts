@@ -209,4 +209,21 @@ describe("modes", () => {
     expect(modeGuide(report({}))).toBeUndefined()
     expect(modeGuide(report({ mode: "build" }))).toMatch(/Build/)
   })
+
+  it("names Explain mode in the start report and says its page wins", () => {
+    const explain = renderReport(report({ mode: "explain" }), "start")
+    expect(explain).toMatch(/Explain mode/)
+    expect(explain).toMatch(/mode page wins/)
+  })
+
+  it("gives Explain mode a page of its own: a colleague's register, read-only, questions first", () => {
+    const page = modeGuide(report({ mode: "explain" })) ?? ""
+    expect(page).toMatch(/^# This session: Explain/)
+    expect(page).toMatch(/doesn't edit/)
+    expect(page).toMatch(/question/i)
+    expect(page).toMatch(/point/i)
+    // None of the Learn core: no growing code from nothing, no exercises.
+    expect(page).not.toMatch(/One idea per chunk/)
+    expect(page).not.toMatch(/worked example/)
+  })
 })

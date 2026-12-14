@@ -71,7 +71,9 @@ Once the extension is [installed](#install):
    each so you see what it does. Learn comes at three splits
    of who does the work: _Show me_ (it drives), _Together_ (a worked
    example, then you write the next one like it), _Let me try_ (you
-   drive, it navigates). The pick is remembered and fixed for the
+   drive, it navigates). **Explain** walks you through code that already
+   exists, the way a colleague would, pointing at what it talks about and
+   running things to show them, without editing any file. The pick is remembered and fixed for the
    session; the agent is told when the session starts, so you only ever
    say what the task is.
 

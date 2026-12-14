@@ -17,6 +17,8 @@ export function renderReport(report: Report, tool: ReportingTool): string {
     sections.push("The programmer picked Build mode for this session. Its short page follows the guide below.")
   } else if (report.mode === "learn") {
     sections.push("The programmer picked Learn mode for this session: they're here to learn this. Its page follows the guide below, and where the two differ, the mode page wins.")
+  } else if (report.mode === "explain") {
+    sections.push("The programmer picked Explain mode for this session: they want this code explained, not changed. Its page follows the guide below, and where the two differ, the mode page wins.")
   }
   for (const e of report.events) sections.push(renderEvent(e))
   for (const b of report.batches) sections.push(renderBatch(b))

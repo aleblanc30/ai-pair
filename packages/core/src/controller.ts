@@ -185,7 +185,7 @@ export class Controller {
   private pauseReasons = new Set<string>()
   private speed = 1
   /** The mode the next session runs in; fixed for a session once it starts. */
-  private mode: { kind: "build" | "learn"; drive?: "show" | "together" | "try" } = { kind: "build" }
+  private mode: { kind: "build" | "learn" | "explain"; drive?: "show" | "together" | "try" } = { kind: "build" }
   private voice: VoicePort | undefined
   private keys: KeysPort | undefined
   private lastPosted = ""
@@ -213,6 +213,7 @@ export class Controller {
         focus: "cursor",
         pointFar: false,
         allowed: { all: false, programs: new Set() },
+        readOnly: this.mode.kind === "explain",
       }
       const timeline = new Timeline(this.pauseReasons.size > 0)
       const lines = LineIds.editor()
@@ -500,9 +501,9 @@ export class Controller {
     this.speed = speed
   }
 
-  /** How the next session pairs: build it, or learn it (with who does the work). A session that's
-   *  already running keeps the mode it started in. */
-  setMode(kind: "build" | "learn", drive?: "show" | "together" | "try"): void {
+  /** How the next session pairs: build it, learn it (with who does the work), or have existing code
+   *  explained. A session that's already running keeps the mode it started in. */
+  setMode(kind: "build" | "learn" | "explain", drive?: "show" | "together" | "try"): void {
     this.mode = { kind, ...(kind === "learn" ? { drive: drive ?? "show" } : {}) }
   }
 

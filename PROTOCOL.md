@@ -180,7 +180,10 @@ which the agent follows for the whole session, and the session's mode page.
 Before a session, the programmer picks its **pairing mode** in the panel:
 `build` (get it done, shown as it goes) or `learn` (teach it: one small
 idea at a time), and for `learn`, who does the work (`drive`: the agent
-shows, the two share it, or the programmer drives). The mode is fixed for
+shows, the two share it, or the programmer drives). A third mode, `explain`,
+walks existing code without changing it: `type`, `type_fast` and `delete`
+fail with `invalid_action`, and so does naming a file that doesn't exist,
+since showing it would create it. The mode is fixed for
 the session and told in the `start` report; its page rides with the guide
 and wins where the two differ.
 
