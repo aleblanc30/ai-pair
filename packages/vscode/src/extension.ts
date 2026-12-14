@@ -54,6 +54,11 @@ export function activate(context: vscode.ExtensionContext): Api {
   controller.setTiming(config().get("timing", {}))
   controller.setConfirmCommands(config().get("confirmCommands", true))
   controller.setWorkAhead(config().get("workAheadBatches", 2))
+  const applyInvoke = (): void => {
+    controller.setInvokePolicy({ allow: config().get<string[]>("invoke.allow", []), deny: config().get<string[]>("invoke.deny", []) })
+    editor.debugWaitMs = config().get("invoke.debugWaitMs", 10_000)
+  }
+  applyInvoke()
 
   const bridge = new Bridge(controller, {
     dir: discoveryDir(),
@@ -171,6 +176,7 @@ export function activate(context: vscode.ExtensionContext): Api {
       if (e.affectsConfiguration("aiPair.confirmCommands")) {
         controller.setConfirmCommands(config().get("confirmCommands", true))
       }
+      if (e.affectsConfiguration("aiPair.invoke")) applyInvoke()
       if (e.affectsConfiguration("aiPair.workAheadBatches")) controller.setWorkAhead(config().get("workAheadBatches", 2))
       if (e.affectsConfiguration("aiPair.voice.enabled")) voice.setEnabled(config().get("voice.enabled", false), true)
       if (e.affectsConfiguration("aiPair.voice.model")) voice.followModel(true)

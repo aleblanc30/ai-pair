@@ -1,7 +1,7 @@
 // What the agent reads: reports and files as text, with code as numbered lines instead of JSON
 // strings full of escapes. See "Reports" in PROTOCOL.md.
 
-import type { BatchError, BatchResult, Code, Event, Excerpt, FileContent, Report, RunResult } from "@ai-pair/protocol"
+import type { BatchError, BatchResult, Code, DebugState, Event, Excerpt, FileContent, InvokeResult, Report, RunResult } from "@ai-pair/protocol"
 
 export type ReportingTool = "start" | "step" | "listen" | "end"
 
@@ -65,15 +65,39 @@ function renderEvent(e: Event): string {
     case "turn":
       if (e.to === "user") return "The programmer took the turn."
       return `The programmer handed the turn back to you${e.message ? `:\n${quote(e.message)}` : "."}${e.selection ? `\n${renderExcerpt(e.selection)}` : ""}`
+    case "debug":
+      return `The debugger ${e.state.state === "stopped" ? "stopped" : e.state.state === "terminated" ? "ended" : "is running"} on its own, not after a command of yours.${renderDebug(e.state)}`
     case "end":
       return "The programmer ended the session. This is the final report: stop using the pair tools."
   }
+}
+
+/** Where the debugger is: why it stopped, its top frames, innermost first, and the innermost frame's locals. */
+function renderDebug(d: DebugState): string {
+  const parts: string[] = []
+  if (d.state === "stopped") parts.push(`Stopped${d.reason ? ` (${d.reason})` : ""}.`)
+  else if (d.state === "running") parts.push("Still running: it hadn't stopped when the report was made.")
+  else parts.push("The debug session ended.")
+  if (d.frames?.length) {
+    parts.push(`Frames, innermost first:\n${d.frames.map((f) => `- ${f.name}${f.file ? ` at ${f.file}${f.line !== undefined ? `:${f.line}` : ""}` : ""}`).join("\n")}`)
+  }
+  if (d.locals?.length) {
+    parts.push(`Locals of the innermost frame:\n${d.locals.map((v) => `- ${v.name}${v.type ? ` (${v.type})` : ""} = ${v.value}`).join("\n")}`)
+  }
+  return `\n${parts.join("\n")}`
+}
+
+function renderInvoke(i: InvokeResult): string {
+  const head = i.error !== undefined ? `Invoked \`${i.command}\`: it failed: ${i.error}` : `Invoked \`${i.command}\`.`
+  const value = i.value !== undefined ? `\nIt returned: ${i.value}` : ""
+  return `${head}${value}${i.debug ? renderDebug(i.debug) : ""}`
 }
 
 function renderBatch(b: BatchResult): string {
   const parts = [b.code ? `Batch ${b.id} ${b.status}, in ${b.code.file}:` : `Batch ${b.id} ${b.status}.`]
   if (b.code) parts.push(renderCode(b.code))
   for (const run of b.runs ?? []) parts.push(renderRun(run))
+  for (const invoke of b.invokes ?? []) parts.push(renderInvoke(invoke))
   for (const u of b.unsaved ?? []) {
     parts.push(
       `Couldn't save ${u.file} (${u.error}): the editor has your edits, the file on disk doesn't, so commands and your file tools see the old file. Ask the programmer to resolve it in the editor, which offers to compare or overwrite.`,

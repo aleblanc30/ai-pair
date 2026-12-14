@@ -1,11 +1,12 @@
 // The protocol state machine: sessions, the batch queue, and reports. Playing a batch is player.ts.
 // See PROTOCOL.md for the rules implemented here.
 
-import type { Beat, BatchResult, Event, Excerpt, FileContent, Report, RunResult, Turn } from "@ai-pair/protocol"
+import type { Beat, BatchResult, DebugState, Event, Excerpt, FileContent, Report, RunResult, Turn } from "@ai-pair/protocol"
 import { CURSOR_MARKER, ToolError } from "@ai-pair/protocol"
 import { fileDiff } from "./diff"
 import { LineIds, type Sighting } from "./lines"
-import { agentPath, displayPath, Player, programOf, sayPlans, type Scene } from "./player"
+import { defaultInvokePolicy, withInvokeSettings, type InvokePolicy } from "./invoke"
+import { agentPath, debugForAgent, displayPath, Player, programOf, sayPlans, type Scene } from "./player"
 import type { AgentState, Change, CursorView, EditorPort, KeysPort, PanelPort, Ref, SharedSelection, VoicePort } from "./ports"
 import { followChange, rehearse, type Rehearsal } from "./rehearsal"
 import { fileLines } from "./text"
@@ -28,6 +29,8 @@ export type Config = {
   /** How long a `run` waits for its command by default, and at most. */
   runWaitMs: number
   maxRunWaitMs: number
+  /** Which VS Code commands `invoke` may run, and which of them ask first. */
+  invoke: InvokePolicy
 }
 
 export const defaultConfig: Config = {
@@ -39,6 +42,7 @@ export const defaultConfig: Config = {
   confirmCommands: true,
   runWaitMs: 120_000,
   maxRunWaitMs: 600_000,
+  invoke: defaultInvokePolicy,
 }
 
 /** What the voice asks when a `run` waits for the programmer's go-ahead. */
@@ -116,9 +120,18 @@ type PendingEvent = Exclude<Event, { kind: "edit" }> | EditEvent
 /** `interrupted`: a change the programmer didn't make, to a file the playing or queued batches edit. */
 type EditEvent = { kind: "edit"; file: string; by: "programmer" | "other"; diff?: string; interrupted?: true }
 
-/** Everything interrupts, except changes the programmer didn't make to files no batch is going to edit. */
+/**
+ * Everything interrupts, except changes the programmer didn't make to files no batch is going to
+ * edit, and the debugger stopping on its own, which is usually the agent's own doing.
+ */
 function interrupting(e: PendingEvent): boolean {
+  if (e.kind === "debug") return false
   return e.kind !== "edit" || e.by === "programmer" || e.interrupted === true
+}
+
+/** A finished batch the agent is waiting to hear about: a failure, a run's output, or where the debugger stopped. */
+function newsIn(r: BatchResult): boolean {
+  return r.status !== "completed" || (r.runs?.length ?? 0) > 0 || (r.invokes?.some((i) => i.debug !== undefined) ?? false)
 }
 
 type Session = {
@@ -138,7 +151,8 @@ type Session = {
   timeline: Timeline
   running: boolean
   /** A `run` waiting for the programmer's go-ahead. */
-  confirming?: { id: number; command: string; decide: (run: boolean) => void }
+  /** `allowKey`: for an `invoke`, what allowing it for the session allows (a command id, or "debug"). */
+  confirming?: { id: number; command: string; allowKey?: string; decide: (run: boolean) => void }
   /** Ended by the programmer; the final report hasn't been delivered yet. */
   ended: boolean
   navigatorReady: boolean
@@ -212,7 +226,7 @@ export class Controller {
         point: null,
         focus: "cursor",
         pointFar: false,
-        allowed: { all: false, programs: new Set() },
+        allowed: { all: false, programs: new Set(), invokes: new Set() },
         readOnly: this.mode.kind === "explain",
       }
       const timeline = new Timeline(this.pauseReasons.size > 0)
@@ -227,7 +241,7 @@ export class Controller {
           config: () => this.config,
           speed: () => this.speed,
           render: () => this.render(),
-          confirm: (id, command) => this.confirm(s, id, command),
+          confirm: (id, command, allowKey) => this.confirm(s, id, command, allowKey),
           voice: () => (this.voice?.ready ? this.voice : undefined),
           keys: () => this.keys,
           lines,
@@ -518,6 +532,22 @@ export class Controller {
     this.keys = keys
   }
 
+  /** VS Code commands the programmer added for `invoke`, or refused, on top of the built-in lists. */
+  setInvokePolicy(extra: { allow?: string[]; deny?: string[] }): void {
+    this.config = { ...this.config, invoke: withInvokeSettings(extra) }
+  }
+
+  /**
+   * The debugger stopped or ended, not in answer to an `invoke`: the programmer pressed Continue and
+   * a breakpoint was hit, say. The agent hears of it without its playback being interrupted.
+   */
+  debugStopped(state: DebugState): void {
+    const s = this.activeSession()
+    if (!s) return
+    s.events.push({ kind: "debug", state: debugForAgent(this.editor, s.scene.root, state) })
+    this.update()
+  }
+
   setConfirmCommands(confirm: boolean): void {
     this.config = { ...this.config, confirmCommands: confirm }
   }
@@ -536,6 +566,13 @@ export class Controller {
     const s = this.session
     const c = s?.confirming
     if (c?.id !== id) return
+    if (c.allowKey !== undefined) {
+      // An editor command: allowing it never allows shell commands, and the reverse.
+      if (run && allow === "all") s!.scene.allowed.invokes.add("*")
+      else if (run && allow === "program") s!.scene.allowed.invokes.add(c.allowKey)
+      c.decide(run)
+      return
+    }
     const program = programOf(c.command)
     if (run && allow === "all") s!.scene.allowed.all = true
     else if (run && allow === "program" && program !== undefined) s!.scene.allowed.programs.add(program)
@@ -543,7 +580,7 @@ export class Controller {
   }
 
   /** Waits for the programmer's answer to a `run`, or an interruption. */
-  private confirm(s: Session, id: number, command: string): Promise<boolean> {
+  private confirm(s: Session, id: number, command: string, allowKey?: string): Promise<boolean> {
     const signal = s.timeline.signal
     // Once they've answered, asking is stale: words still queued or sounding are taken back.
     const asked = new AbortController()
@@ -554,6 +591,7 @@ export class Controller {
       s.confirming = {
         id,
         command,
+        ...(allowKey !== undefined ? { allowKey } : {}),
         decide: (run) => {
           signal.removeEventListener("abort", abort)
           resolve(run)
@@ -660,7 +698,7 @@ export class Controller {
       case "step":
         // Waiting with an empty batch is waiting for what played, and a run's output (or a failure)
         // is what it waits for: it comes as soon as it lands, not after the batches queued behind it.
-        if (!call.batch) return s.queue.length === 0 || s.finished.some((r) => r.status !== "completed" || (r.runs?.length ?? 0) > 0)
+        if (!call.batch) return s.queue.length === 0 || s.finished.some(newsIn)
         return call.batch.state !== "queued" || this.room(s, call.batch)
       case "end":
         return s.queue.length === 0
@@ -669,9 +707,9 @@ export class Controller {
         // the programmer: without this, a run it waits on with `listen` — as it's told to — would
         // only reach it at the heartbeat. Its own finished typing is not news; `listen` stays the
         // programmer's.
-        if (s.finished.some((r) => r.status !== "completed" || (r.runs?.length ?? 0) > 0)) return true
+        if (s.finished.some(newsIn)) return true
         if (s.queue.length > 0) return false
-        if (s.scene.turn === "agent") return s.events.some(interrupting)
+        if (s.scene.turn === "agent") return s.events.some((e) => interrupting(e) || e.kind === "debug")
         // The programmer's edits during their turn wait until they pause typing.
         return s.events.some((e) => e.kind !== "edit") || (s.navigatorReady && s.events.some(interrupting))
     }

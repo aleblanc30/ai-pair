@@ -94,6 +94,14 @@ const Action = z.union([
       ),
     wait: z.number().optional().describe("Seconds to wait (default 120). For a server, a few: it keeps running."),
   }),
+  action({
+    invoke: z
+      .string()
+      .describe(
+        "Run a VS Code command by id, to show something the source can't: a hover or a peek at your cursor (`editor.action.showHover`, `editor.action.peekDefinition`, `editor.action.referenceSearch.trigger`), folding, or the debugger (`workbench.action.debug.start`, `.stepOver`, `.stepInto`, `.stepOut`, `.continue`, `.stop`). Set a breakpoint with `aiPair.breakpoint` and `args: [{ file?, line, condition? }]` (file defaults to your cursor's), and take it away with `remove: true` in the same object. Debug commands may ask the programmer first; after one, the report says where the debugger stopped, its top frames and the locals, so make it the last action of its batch and wait for that report before talking about values. A command on no allowed list is rejected.",
+      ),
+    args: z.array(z.unknown()).optional().describe("The command's arguments, in order."),
+  }),
 ], { error: actionError })
 
 const Beat = z
@@ -152,7 +160,7 @@ function combined(input: unknown): string | undefined {
 export const TOOLS = {
   start: {
     description:
-      "Start a live pair programming session in the programmer's editor. Call this as soon as the programmer asks to pair, before reading their code: they're waiting from that moment. Then, before you read or plan, send a `step` with one beat, just a `say`, telling them what you'll look at first, like \"Let me look around your project first.\", so they hear from you at once. The result says whether your voice is on and which pairing mode the programmer picked (build or learn), and includes the pairing guide and the mode's page: read them and follow them for the whole session. From then on, everything you do through `step` appears in their editor at a human pace, with your narration.",
+      "Start a live pair programming session in the programmer's editor. Call this as soon as the programmer asks to pair, before reading their code: they're waiting from that moment. Then, before you read or plan, send a `step` with one beat, just a `say`, telling them what you'll look at first, like \"Let me look around your project first.\", so they hear from you at once. The result says whether your voice is on and which pairing mode the programmer picked (build, learn or explain), and includes the pairing guide and the mode's page: read them and follow them for the whole session. From then on, everything you do through `step` appears in their editor at a human pace, with your narration.",
     inputSchema: {
       task: z.string().optional().describe("A short description of what you'll work on, shown to the programmer."),
       cwd: z
@@ -174,14 +182,14 @@ Read every report. It shows each finished batch's code as it now reads, with you
 
 When news comes, the programmer waits on you: a \`run\`'s output, a failure, or something they said or did. Answer it fast: first send a batch of one short \`say\` reacting to it, like "Just what we put in." or "Good catch.", before you work out what follows, then write the next batch while it plays. Keep that next batch small, a beat or two, so it comes soon; then go back to full batches. With the voice on, the editor talks while you think: it reads out a \`run\`'s result as it lands (the report quotes what it said), and if you're slow, it says a short "One moment.". Don't say those again; go on from them.
 
-An empty batch waits until your queued batches finish, or a \`run\`'s output or a failure comes back, without waiting for the programmer: use it before acting on a \`run\`'s output.`,
+An empty batch waits until your queued batches finish, or a \`run\`'s output, a debugger's state after an \`invoke\`, or a failure comes back, without waiting for the programmer: use it before acting on a \`run\`'s output or a debug step.`,
     inputSchema: {
       beats: z.array(Beat).describe("Played in order."),
     },
   },
   listen: {
     description:
-      "Wait for the programmer. First collects the reports of your queued batches, then returns when the programmer does something: a message (with the code they had selected, if any), an edit of theirs, a turn change, or ending the session. Call it whenever you're done or waiting: during a session, never end your turn. During the programmer's turn you're the navigator (beats may only talk and `point`), and `listen` also returns shortly after they stop typing, so you can comment. If nothing happened in time, it says so: call it again.",
+      "Wait for the programmer. First collects the reports of your queued batches, then returns when the programmer does something: a message (with the code they had selected, if any), an edit of theirs, a turn change, or ending the session. It also returns when the debugger stops on its own, at a breakpoint after Continue, say. Call it whenever you're done or waiting: during a session, never end your turn. During the programmer's turn you're the navigator (beats may only talk and `point`), and `listen` also returns shortly after they stop typing, so you can comment. If nothing happened in time, it says so: call it again.",
     inputSchema: {},
   },
   end: {

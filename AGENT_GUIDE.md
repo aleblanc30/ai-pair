@@ -324,6 +324,17 @@ type_fast ";▌"
 - **A command waits for the programmer.** Unless they turned it off, they
   allow each `run` first, and nothing after it plays until they do. The
   report says when one is waiting: don't repeat it, wait with `listen`.
+- **Show with the editor and the debugger.** `invoke` runs a VS Code
+  command: a hover or a peek at your cursor (`editor.action.showHover`,
+  `editor.action.peekDefinition`), the references of a symbol, folding, and
+  the debugger. When what code does is the question, set a breakpoint
+  (`aiPair.breakpoint`), start the debugger, and step: the report after a
+  debug command says where it stopped, its top frames and the locals. Make a
+  debug command the last action of its batch and wait for that report (an
+  empty `step`) before you talk about the values, as with a `run`'s output.
+  Starting the debugger needs a launch configuration in the project; if the
+  report says it's still running, nothing stopped it yet. If the programmer
+  presses Continue themselves, `listen` tells you where it stopped next.
 - **Check the code in each report.** It shows what each batch produced, with
   your cursor marked `▌`. If it isn't what you meant, or not where you meant
   it, fix it before you go on.

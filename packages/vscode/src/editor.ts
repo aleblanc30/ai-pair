@@ -3,7 +3,7 @@
 import * as fs from "node:fs"
 import * as path from "node:path"
 import * as vscode from "vscode"
-import { samePath, withinFolder } from "@ai-pair/core"
+import { BREAKPOINT, samePath, withinFolder } from "@ai-pair/core"
 import type {
   AgentState,
   Change,
@@ -13,10 +13,13 @@ import type {
   EditOptions,
   EditorPort,
   Focus,
+  InvokeOptions,
+  InvokeOutcome,
   Ref,
   RunOptions,
   SharedSelection,
 } from "@ai-pair/core"
+import { DebugWatcher } from "./debug"
 import { PairTerminals } from "./terminal"
 
 /** `undo`: it takes back another extension's reaction, so it isn't one of ours that others react to. */
@@ -102,6 +105,9 @@ export class VsCodeEditor implements EditorPort, vscode.Disposable {
   private lastEditor?: vscode.TextEditor
   private lastSelectionKey = ""
   private readonly terminals = new PairTerminals()
+  private readonly debugWatcher = new DebugWatcher()
+  /** How long a debug command waits for the debugger to stop or end before it's reported as running. */
+  debugWaitMs = 10_000
   private readonly mirror = new Map<string, string>()
   private readonly own = new Map<string, OwnEdit[]>()
   /** Where our latest edit ended, and when it landed: what another extension's reaction would touch. */
@@ -166,7 +172,9 @@ export class VsCodeEditor implements EditorPort, vscode.Disposable {
       }),
       vscode.window.onDidChangeTextEditorSelection((e) => this.onSelectionChange(e.textEditor)),
       this.terminals,
+      this.debugWatcher,
     )
+    this.debugWatcher.onUnsolicited = (state) => this.controller?.debugStopped(state)
     this.lastEditor = vscode.window.activeTextEditor
   }
 
@@ -331,6 +339,52 @@ export class VsCodeEditor implements EditorPort, vscode.Disposable {
     return this.terminals.run(command, options)
   }
 
+  // ---- VS Code commands ----------------------------------------------------
+
+  async invoke(id: string, args: unknown[], options: InvokeOptions): Promise<InvokeOutcome> {
+    if (id === BREAKPOINT) return this.breakpoint(args[0] as { file: string; line: number; condition?: string; remove?: boolean })
+    // Commands like a hover act at the editor's own cursor, in the focused editor: put both there.
+    if (options.at) await this.focusAt(options.at.file, options.at.offset)
+    const stop = options.debug ? this.debugWatcher.next(options.signal, this.debugWaitMs) : undefined
+    let value: unknown
+    try {
+      value = await vscode.commands.executeCommand(id, ...args)
+    } catch (e) {
+      stop?.cancel()
+      return { error: e instanceof Error ? e.message : String(e) }
+    }
+    const outcome: InvokeOutcome = {}
+    const json = asJson(value)
+    if (json !== undefined) outcome.value = json
+    if (stop) outcome.debug = await stop.promise
+    return outcome
+  }
+
+  /** Sets a breakpoint at a line (replacing one there, to change its condition), or removes it. */
+  private breakpoint(spot: { file: string; line: number; condition?: string; remove?: boolean }): InvokeOutcome {
+    const uri = vscode.Uri.file(spot.file)
+    const line = spot.line - 1
+    const existing = vscode.debug.breakpoints.filter(
+      (b) => b instanceof vscode.SourceBreakpoint && samePath(b.location.uri.fsPath, uri.fsPath) && b.location.range.start.line === line,
+    )
+    if (existing.length > 0) vscode.debug.removeBreakpoints(existing)
+    if (spot.remove) return { value: JSON.stringify(existing.length > 0 ? "removed" : "none there") }
+    vscode.debug.addBreakpoints([new vscode.SourceBreakpoint(new vscode.Location(uri, new vscode.Position(line, 0)), true, spot.condition)])
+    return { value: JSON.stringify("set") }
+  }
+
+  private async focusAt(file: string, offset: number): Promise<void> {
+    this.selfNav()
+    const doc = await this.document(file)
+    const position = doc.positionAt(offset)
+    await vscode.window.showTextDocument(doc, {
+      preview: false,
+      preserveFocus: false,
+      viewColumn: this.visibleEditor(file)?.viewColumn ?? vscode.window.activeTextEditor?.viewColumn,
+      selection: new vscode.Range(position, position),
+    })
+  }
+
   // ---- The programmer's selection ------------------------------------------
 
   /** What the programmer has selected in a workspace file, if anything. */
@@ -465,8 +519,12 @@ export class VsCodeEditor implements EditorPort, vscode.Disposable {
 
   // ---- Rendering -----------------------------------------------------------
 
-  /** What follow mode keeps in view: the agent cursor, or the start of the code it points at. */
+  /**
+   * What follow mode keeps in view: the agent cursor, or the start of the code it points at. Nothing,
+   * after a debug command: the debugger shows its own line, and showing it isn't navigating away.
+   */
   private target(): Target | null {
+    if (this.focus === "debug") return null
     if (this.focus === "point" && this.point) return { file: this.point.file, offset: this.point.start }
     return this.cursor
   }
@@ -678,4 +736,16 @@ function difference(before: string, after: string): Reaction {
   let end = 0
   while (end < before.length - start && end < after.length - start && before[before.length - 1 - end] === after[after.length - 1 - end]) end++
   return { offset: start, removed: before.slice(start, before.length - end), added: after.slice(start, after.length - end) }
+}
+
+/** A command's return value as JSON, cut short; nothing for no value, or one that doesn't serialize. */
+function asJson(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined
+  try {
+    const json = JSON.stringify(value)
+    if (json === undefined) return undefined
+    return json.length > 2000 ? `${json.slice(0, 2000)}…` : json
+  } catch {
+    return undefined
+  }
 }

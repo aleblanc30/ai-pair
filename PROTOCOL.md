@@ -255,7 +255,8 @@ type Action =
   | { type_fast: string }
   | { delete: true }
   | { point: Span }
-  | { run: string; wait?: number };
+  | { run: string; wait?: number }
+  | { invoke: string; args?: unknown[] };
 ```
 
 A beat's voice and actions start together; the next beat starts once both are
@@ -391,6 +392,37 @@ commands can still run in the background with the agent's native tools.
 - The output needs shell integration in the terminal. Without it, the command
   is typed into the terminal and the entry says the output wasn't captured.
 - Not allowed during the programmer's turn.
+
+### `invoke`
+
+```ts
+{ invoke: string; args?: unknown[] }
+```
+
+Runs a VS Code command by id. Which ones may run is a list in the extension:
+
+- **View commands** change only what is shown: hovers, peeks, reference
+  search, folding, focusing the debugger's views. They play without asking.
+  Those that act at the editor's cursor (a hover, a peek) act at the agent
+  cursor: the editor's own cursor and focus are moved there first.
+- **Debug commands** start, step, continue, pause, restart and stop the
+  debugger. They are asked about like a `run` (the programmer may allow
+  debug commands for the session); allowing them never allows a shell
+  command, and the reverse. After one, playback waits for the debugger to
+  stop or end, up to `aiPair.invoke.debugWaitMs`, and the batch's report
+  shows where it is: why it stopped, its top frames, and the locals of the
+  innermost one. Follow mode then leaves the view to the debugger until the
+  agent's next action at its cursor.
+- **`aiPair.breakpoint`**, with `args: [{ file?, line, condition?, remove? }]`,
+  sets a breakpoint at a line of a file (the cursor's file by default), or
+  removes it. It plays without asking.
+- Ids the programmer lists in `aiPair.invoke.allow` (a trailing `*` matches
+  by prefix) are asked about like a `run`. Ids in `aiPair.invoke.deny` are
+  refused whatever else lists them.
+
+Any other id is rejected at submission with `invalid_action`. A command that
+throws fails the batch with `command_failed`. Like `run`, `invoke` is not
+allowed during the programmer's turn.
 
 ## Places
 
@@ -614,6 +646,7 @@ type Event =
   | { kind: "edit"; file: string; diff: string; by: "programmer" | "other" }
   | { kind: "interrupt" }
   | { kind: "turn"; to: "agent" | "user"; message?: string; selection?: Excerpt }
+  | { kind: "debug"; state: DebugState }
   | { kind: "end" };
 
 type Excerpt = {
@@ -649,6 +682,9 @@ edits near the agent cursor, may come later.)
   answer to the agent's typing, like closing a `"""` the instant it's opened
   or formatting a line as it's typed, isn't an edit at all: the extension
   takes it back at once, so the file holds only what the agent typed.
+- `debug`: the debugger stopped or ended on its own, not after an `invoke`:
+  a breakpoint hit after the programmer pressed Continue, say. It doesn't
+  interrupt, but it makes `listen` return.
 - `end`: the programmer ended the session. Playback stops and the session is
   over: this is its final report, and further calls fail with `no_session`.
 

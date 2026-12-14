@@ -1,4 +1,5 @@
 export { Controller, defaultConfig, type Config } from "./controller"
+export { BREAKPOINT, defaultInvokePolicy, invokeGroup, withInvokeSettings, type InvokeGroup, type InvokePolicy } from "./invoke"
 export type {
   AgentState,
   Change,
@@ -7,6 +8,8 @@ export type {
   EditOptions,
   EditorPort,
   Focus,
+  InvokeOptions,
+  InvokeOutcome,
   KeysPort,
   PanelEvent,
   PanelPort,

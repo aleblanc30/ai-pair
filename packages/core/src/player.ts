@@ -1,11 +1,12 @@
 // Playing batches: what each action does, at a human pace. The same code plays a batch in the
 // programmer's editor and, to check it before it's queued, in memory (see rehearsal.ts).
 
-import type { Action, BatchResult, Beat, Candidate, Code, ErrorKind, RunResult, SpanTarget, Turn } from "@ai-pair/protocol"
+import type { Action, BatchResult, Beat, Candidate, Code, DebugState, ErrorKind, InvokeResult, RunResult, SpanTarget, Turn } from "@ai-pair/protocol"
 import * as nodePath from "node:path"
 import { actionKinds, CURSOR_MARKER, moveProblem, spanProblem, typeProblem } from "@ai-pair/protocol"
 import { resolveSpan, resolveSpot, spanCandidates, spotCandidates, type Resolution } from "./places"
 import type { Config } from "./controller"
+import { BREAKPOINT, invokeGroup } from "./invoke"
 import type { LineIds, Sighting } from "./lines"
 import type { Change, EditorPort, Focus, KeysPort, PanelPort, VoicePort } from "./ports"
 import { fileLines, isLineStart, lineEnd, lineText, position } from "./text"
@@ -25,8 +26,12 @@ export type Scene = {
   focus: Focus
   /** The pointed code is in another file than the cursor, or far from it: looking back changes the view. */
   pointFar: boolean
-  /** Commands the programmer allowed to run without asking, until the session ends: every one, or by program. */
-  allowed: { all: boolean; programs: Set<string> }
+  /**
+   * Commands the programmer allowed to run without asking, until the session ends: every one, or by
+   * program; and, apart from those, VS Code commands for `invoke`, by id, "debug" for every debug
+   * command, or "*" for all of them.
+   */
+  allowed: { all: boolean; programs: Set<string>; invokes: Set<string> }
   /** Explain mode: no action may change or create a file. */
   readOnly?: boolean
 }
@@ -53,8 +58,11 @@ export type Stage = {
   speed(): number
   /** Shows the agent cursor and state after a change. */
   render(): void
-  /** Waits for the programmer to allow or decline a command. */
-  confirm(id: number, command: string): Promise<boolean>
+  /**
+   * Waits for the programmer to allow or decline a command. `allowKey`: it's a VS Code command, and
+   * allowing it for the session allows this key.
+   */
+  confirm(id: number, command: string, allowKey?: string): Promise<boolean>
   /** The voice to speak a `say` with, when one is on and ready. Rehearsals have none: they are silent. */
   voice?(): VoicePort | undefined
   /** The key sounds to tell of each keystroke, when they are on. Rehearsals have none: they are silent. */
@@ -83,6 +91,7 @@ type Outcome =
 type Playing = {
   touched: Set<string>
   runs: RunResult[]
+  invokes: InvokeResult[]
   /** The lines its report shows. */
   sightings: Sighting[]
   /** The file it names, in `move`, `select` or `point`, and whether it has edited yet. */
@@ -114,6 +123,12 @@ function failed(r: Resolution & { ok: false }, file: string, text: string, shown
   const outcome: Outcome = { kind: "error", error: r.kind, message: r.message, candidates: r.candidates }
   if (lines.length > 0) outcome.sighting = { file, text, lines }
   return outcome
+}
+
+/** The debugger's state as the agent is told it: frames' files relative to its working directory. */
+export function debugForAgent(editor: EditorPort, root: string | undefined, state: DebugState): DebugState {
+  if (!state.frames) return state
+  return { ...state, frames: state.frames.map((f) => (f.file === undefined ? f : { ...f, file: displayPath(editor, root, f.file) })) }
 }
 
 /** Absolute path for a path from the agent: relative to its working directory, if it gave one. */
@@ -201,7 +216,7 @@ export class Player {
 
   /** Plays a batch, saves the files it edited, and says how it went, and which lines that shows. */
   async play(id: number, beats: Beat[]): Promise<{ result: BatchResult; sightings: Sighting[] }> {
-    const playing: Playing = { touched: new Set(), runs: [], sightings: [], edited: false, moved: false }
+    const playing: Playing = { touched: new Set(), runs: [], invokes: [], sightings: [], edited: false, moved: false }
     this.playing = playing
     let result: BatchResult
     try {
@@ -210,6 +225,7 @@ export class Player {
       this.playing = undefined
     }
     if (playing.runs.length > 0) result.runs = playing.runs
+    if (playing.invokes.length > 0) result.invokes = playing.invokes
     if (result.status !== "discarded") {
       try {
         const shown = await this.code(playing)
@@ -442,8 +458,8 @@ export class Player {
 
     // An action at the cursor brings the view back to it from the code last pointed at. A far jump
     // back gets a far move's pause, before anything happens there; one to another file has its own.
-    const cursorAction = !("point" in action) && !("run" in action)
-    const lookingBack = cursorAction && s.focus === "point"
+    const cursorAction = !("point" in action) && !("run" in action) && !("invoke" in action)
+    const lookingBack = cursorAction && s.focus !== "cursor"
     const farBack = lookingBack && s.pointFar
     if (lookingBack) {
       s.focus = "cursor"
@@ -558,6 +574,7 @@ export class Player {
     }
 
     if ("run" in action) return this.runCommand(action, playing)
+    if ("invoke" in action) return this.invokeCommand(action, playing)
 
     return fail("invalid_action", `Unknown action: ${JSON.stringify(action)}`)
   }
@@ -636,6 +653,85 @@ export class Player {
     if (result.exit_code !== undefined && result.exit_code !== 0) {
       return { kind: "error", error: "command_failed", message: `The command exited with ${result.exit_code}.`, consumed: true }
     }
+    return ok
+  }
+
+  /**
+   * Runs a VS Code command. View commands play at once, at the agent cursor; debug commands and
+   * those the programmer added ask first, like `run`, and debug commands report where the debugger
+   * is after them. A command on no list is refused, which a rehearsal reports at submission.
+   */
+  private async invokeCommand(action: { invoke: string; args?: unknown[] }, playing: Playing): Promise<Outcome> {
+    const s = this.scene
+    const { editor, panel } = this.stage
+    const config = this.stage.config()
+    const command = action.invoke
+    if (typeof command !== "string" || command.trim() === "") return fail("invalid_action", "`invoke` needs a VS Code command id.")
+    if (action.args !== undefined && !Array.isArray(action.args)) return fail("invalid_action", "`args` is a list of the command's arguments.")
+    const group = invokeGroup(config.invoke, command)
+    if (group === "denied") {
+      return fail(
+        "invalid_action",
+        `\`${command}\` isn't a command you may invoke. You may invoke view commands (${config.invoke.view.join(", ")}), debug commands (${config.invoke.debug.join(", ")}), \`${BREAKPOINT}\`, and any the programmer added in the aiPair.invoke.allow setting${config.invoke.allow.length > 0 ? ` (${config.invoke.allow.join(", ")})` : ", which has none"}.`,
+      )
+    }
+
+    let args = action.args ?? []
+    if (group === "breakpoint") {
+      const spot = args[0] as { file?: unknown; line?: unknown; condition?: unknown; remove?: unknown } | undefined
+      if (typeof spot !== "object" || spot === null || typeof spot.line !== "number" || !Number.isInteger(spot.line) || spot.line < 1) {
+        return fail("invalid_action", `\`${BREAKPOINT}\` takes one argument, \`{ file?, line, condition?, remove? }\`, with \`line\` a line number from 1.`)
+      }
+      if (spot.file !== undefined && typeof spot.file !== "string") return fail("invalid_action", "The breakpoint's `file` is a path.")
+      if (spot.condition !== undefined && typeof spot.condition !== "string") return fail("invalid_action", "The breakpoint's `condition` is an expression, as text.")
+      if (spot.remove !== undefined && typeof spot.remove !== "boolean") return fail("invalid_action", "`remove` is `true` to take the breakpoint away.")
+      const file = spot.file !== undefined ? this.resolvePath(spot.file) : s.cursor?.file
+      if (!file) return fail("no_cursor", "Your cursor isn't in a file yet; give the breakpoint a `file`.")
+      args = [{ file, line: spot.line, ...(spot.condition !== undefined ? { condition: spot.condition } : {}), ...(spot.remove === true ? { remove: true } : {}) }]
+    }
+
+    const asks = group === "debug" || group === "allowed"
+    const allowKey = group === "debug" ? "debug" : command
+    const allowed = s.allowed.invokes.has("*") || s.allowed.invokes.has(allowKey)
+    const id = nextRunId++
+    const signal = this.stage.pacing.signal
+    if (asks && config.confirmCommands && !allowed) {
+      const program = group === "debug" ? "debug commands" : command
+      panel.post({ type: "run", id, command, phase: "confirm", program, target: "editor" })
+      this.reading = true
+      this.stage.render()
+      const go = await this.stage.confirm(id, command, allowKey)
+      this.reading = false
+      this.stage.render()
+      if (!go || signal.aborted) {
+        panel.post({ type: "run", id, command, phase: "declined", target: "editor" })
+        if (signal.aborted) return { kind: "interrupted" }
+        return fail("command_declined", "The programmer declined to run this command.")
+      }
+    }
+
+    const atCursor = group === "view" || command === "editor.debug.action.runToCursor"
+    const at = atCursor && s.cursor ? { file: s.cursor.file, offset: s.cursor.offset } : undefined
+    if (asks) panel.post({ type: "run", id, command, phase: "running", target: "editor" })
+    const outcome = await editor.invoke(command, args, { ...(at ? { at } : {}), debug: group === "debug", signal })
+    const result: InvokeResult = { command }
+    if (outcome.value !== undefined) result.value = outcome.value
+    if (outcome.error !== undefined) result.error = outcome.error
+    if (outcome.debug) result.debug = debugForAgent(editor, s.root, outcome.debug)
+    playing.invokes.push(result)
+    if (asks) panel.post({ type: "run", id, command, phase: "done", target: "editor", ...(outcome.error !== undefined ? { exitCode: 1 } : {}) })
+
+    if (group === "debug") {
+      // The debugger shows the line it stopped on itself: follow mode leaves the view to it until
+      // the agent's next action at its cursor.
+      s.focus = "debug"
+      s.pointFar = true
+      this.stage.render()
+    }
+    if (outcome.error !== undefined) {
+      return { kind: "error", error: "command_failed", message: `\`${command}\` failed: ${outcome.error}`, consumed: true }
+    }
+    if (signal.aborted) return { kind: "interrupted", consumed: true }
     return ok
   }
 

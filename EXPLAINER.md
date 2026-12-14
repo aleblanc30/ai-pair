@@ -74,14 +74,15 @@ lists; the programmer can extend them with settings.
   listed in `aiPair.invoke.allow` (command ids, with a trailing `*` as a
   prefix match). Ids in `aiPair.invoke.deny` are always rejected.
 
-Several commands act at the editor's cursor (hover, peek, toggle
-breakpoint), which is the programmer's cursor, not the agent's. The player
-therefore moves the real editor selection to the agent cursor before such a
-command and puts the programmer's selection back afterwards. Breakpoints get
-a pseudo-command handled by the extension itself, `aiPair.breakpoint`, with
-`args: [{ file, line, condition? }]`, implemented with
-`vscode.debug.addBreakpoints` and `removeBreakpoints`, so the agent does not
-have to move a cursor to set one.
+Several commands act at the editor's cursor (hover, peek), which is the
+programmer's cursor, not the agent's. The player therefore moves the
+editor's own cursor and focus to the agent cursor before such a command, and
+leaves them there: moving the cursor back would close the hover it opened.
+Breakpoints get a pseudo-command handled by the extension itself,
+`aiPair.breakpoint`, with `args: [{ file?, line, condition?, remove? }]`,
+implemented with `vscode.debug.addBreakpoints` and `removeBreakpoints`, so
+the agent does not have to move a cursor to set one. It plays without
+asking.
 
 `invoke` is allowed only during the agent's turn, like every action but
 `point`. A navigator popping a hover over the programmer's typing would get

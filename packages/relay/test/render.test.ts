@@ -227,3 +227,49 @@ describe("modes", () => {
     expect(page).not.toMatch(/worked example/)
   })
 })
+
+describe("invoke", () => {
+  it("shows where the debugger stopped after a command: reason, frames and locals", () => {
+    const text = renderReport(
+      report({
+        batches: [
+          {
+            id: 3,
+            status: "completed",
+            invokes: [
+              {
+                command: "workbench.action.debug.stepOver",
+                debug: {
+                  state: "stopped",
+                  reason: "step",
+                  frames: [{ name: "train", file: "model.py", line: 42 }, { name: "<module>" }],
+                  locals: [{ name: "loss", value: "0.31", type: "float" }],
+                },
+              },
+            ],
+          },
+        ],
+      }),
+      "step",
+    )
+    expect(text).toMatch(/Invoked `workbench\.action\.debug\.stepOver`/)
+    expect(text).toMatch(/Stopped \(step\)/)
+    expect(text).toMatch(/- train at model\.py:42/)
+    expect(text).toMatch(/- <module>$/m)
+    expect(text).toMatch(/- loss \(float\) = 0\.31/)
+  })
+
+  it("shows a command's failure and its return value", () => {
+    const failed = renderReport(report({ batches: [{ id: 1, status: "failed", invokes: [{ command: "editor.action.peekDefinition", error: "No definition found" }] }] }), "step")
+    expect(failed).toMatch(/it failed: No definition found/)
+    const value = renderReport(report({ batches: [{ id: 2, status: "completed", invokes: [{ command: "myext.count", value: "3" }] }] }), "step")
+    expect(value).toMatch(/It returned: 3/)
+  })
+
+  it("says when the debugger stopped on its own", () => {
+    const text = renderReport(report({ events: [{ kind: "debug", state: { state: "stopped", reason: "breakpoint", frames: [{ name: "f", file: "a.py", line: 3 }] } }] }), "listen")
+    expect(text).toMatch(/debugger stopped on its own/)
+    expect(text).toMatch(/Stopped \(breakpoint\)/)
+    expect(text).toMatch(/- f at a\.py:3/)
+  })
+})

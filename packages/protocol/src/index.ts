@@ -36,6 +36,8 @@ export type Action =
   | { delete: true }
   | { point: SpanTarget }
   | { run: string; wait?: number }
+  /** A VS Code command by id, from the allowed lists: `aiPair.breakpoint` takes `[{ file?, line, condition? }]`. */
+  | { invoke: string; args?: unknown[] }
 
 /**
  * One moment of a batch: words and the actions they go with, played together. `say` starts as
@@ -45,7 +47,7 @@ export type Action =
 export type Beat = { say?: string; do?: Action[] }
 
 /** The keys that name an action. An action object has exactly one of them. */
-export const ACTION_KINDS = ["move", "select", "type", "type_fast", "delete", "point", "run"] as const
+export const ACTION_KINDS = ["move", "select", "type", "type_fast", "delete", "point", "run", "invoke"] as const
 
 /** The action keys an object has; more than one means actions were combined by mistake. */
 export function actionKinds(value: object): string[] {
@@ -175,6 +177,24 @@ export type Code = {
   end?: { final_newline: boolean }
 }
 
+/** Where a debug session is, as the debug adapter last said. Frames are the top few, innermost first. */
+export type DebugState = {
+  state: "stopped" | "running" | "terminated"
+  /** Why it stopped: "step", "breakpoint", "exception", "pause", … */
+  reason?: string
+  frames?: { name: string; file?: string; line?: number }[]
+  /** The innermost frame's first scope (its locals), values cut short. */
+  locals?: { name: string; value: string; type?: string }[]
+}
+
+/** What an `invoke` did: the command's return value as JSON, its error, and the debugger's state after it. */
+export type InvokeResult = {
+  command: string
+  value?: string
+  error?: string
+  debug?: DebugState
+}
+
 export type BatchError = { kind: ErrorKind; message: string; candidates?: Candidate[] }
 
 export type BatchResult = {
@@ -191,6 +211,7 @@ export type BatchResult = {
    */
   unplayed?: Beat[]
   runs?: RunResult[]
+  invokes?: InvokeResult[]
   /** Files the batch edited that couldn't be saved: the buffer has the edits, the file on disk doesn't. */
   unsaved?: { file: string; error: string }[]
 }
@@ -212,6 +233,8 @@ export type Event =
   | { kind: "edit"; file: string; diff: string; by: "programmer" | "other" }
   | { kind: "interrupt" }
   | { kind: "turn"; to: Turn; message?: string; selection?: Excerpt }
+  /** The debugger stopped or ended, not in answer to an `invoke`: a breakpoint hit after Continue, say. */
+  | { kind: "debug"; state: DebugState }
   | { kind: "end" }
 
 export type Report = {

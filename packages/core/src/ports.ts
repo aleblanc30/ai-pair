@@ -1,11 +1,14 @@
 // What the core needs from the editor and the narration panel.
 
-import type { Excerpt, Turn } from "@ai-pair/protocol"
+import type { DebugState, Excerpt, Turn } from "@ai-pair/protocol"
 
 export type AgentState = "typing" | "read" | "running" | "thinking" | "paused" | "listening" | "navigator"
 
-/** What follow mode keeps in the programmer's view: the agent cursor, or the code it last pointed at. */
-export type Focus = "cursor" | "point"
+/**
+ * What follow mode keeps in the programmer's view: the agent cursor, the code it last pointed at,
+ * or, after a debug command, whatever the debugger shows (follow mode leaves the view alone).
+ */
+export type Focus = "cursor" | "point" | "debug"
 
 export type CursorView = {
   file: string
@@ -36,6 +39,24 @@ export type RunOptions = {
   waitMs: number
   /** Aborted when playback is interrupted: stop waiting, leave the command running. */
   signal: AbortSignal
+}
+
+export type InvokeOptions = {
+  /** Put the editor's own cursor here first: for commands that act at the cursor, like a hover. */
+  at?: { file: string; offset: number }
+  /** A debug command: wait for the debugger to stop or end, and say where it is. */
+  debug: boolean
+  /** Aborted when playback is interrupted: stop waiting for the debugger. */
+  signal: AbortSignal
+}
+
+export type InvokeOutcome = {
+  /** The command's return value, as JSON, cut short. */
+  value?: string
+  /** The command threw, or the editor refused it. */
+  error?: string
+  /** The debugger's state after a debug command; frames' files are absolute. */
+  debug?: DebugState
 }
 
 /** An excerpt whose `file` is absolute, as the editor knows it. */
@@ -69,6 +90,11 @@ export interface EditorPort {
   follow(): void
   /** Runs a command in a terminal the programmer can see. */
   runCommand(command: string, options: RunOptions): Promise<CommandOutcome>
+  /**
+   * Runs a VS Code command by id. `aiPair.breakpoint` is the editor's own: its one argument is
+   * `{ file, line, condition?, remove? }`, with `file` absolute: it sets a breakpoint there, or removes it.
+   */
+  invoke(id: string, args: unknown[], options: InvokeOptions): Promise<InvokeOutcome>
 }
 
 export type PanelEvent =
@@ -99,6 +125,8 @@ export type PanelEvent =
       exitCode?: number
       /** With `confirm`: the program the command runs, which the programmer can allow for the session. */
       program?: string
+      /** Where it runs: a terminal (the default), or the editor, for an `invoke`. */
+      target?: "editor"
     }
 
 export interface PanelPort {

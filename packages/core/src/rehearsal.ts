@@ -6,7 +6,7 @@ import type { BatchResult, Beat } from "@ai-pair/protocol"
 import type { Config } from "./controller"
 import type { LineIds, Sighting } from "./lines"
 import { Player, transformScene, type Scene } from "./player"
-import type { Change, CommandOutcome, EditorPort, PanelPort } from "./ports"
+import type { Change, CommandOutcome, EditorPort, InvokeOutcome, PanelPort } from "./ports"
 import { instant } from "./timeline"
 
 /** What playing batches leaves behind: the scene, the text of each file they edited, and its lines. `edits`: this batch's own. */
@@ -117,5 +117,9 @@ class MemoryEditor implements EditorPort {
 
   async runCommand(): Promise<CommandOutcome> {
     return { exitCode: 0, output: "" }
+  }
+
+  async invoke(): Promise<InvokeOutcome> {
+    return {}
   }
 }

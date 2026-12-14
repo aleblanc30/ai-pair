@@ -8,6 +8,8 @@ import type {
   EditOptions,
   EditorPort,
   Focus,
+  InvokeOptions,
+  InvokeOutcome,
   PanelEvent,
   PanelPort,
   RunOptions,
@@ -23,6 +25,9 @@ export class FakeEditor implements EditorPort {
   saved: string[] = []
   edits: { file: string; offset: number; deleteLength: number; text: string; options: EditOptions }[] = []
   shown: string[] = []
+  /** VS Code commands invoked, in order, and what each one answers by id (nothing, by default). */
+  invoked: { id: string; args: unknown[]; options: InvokeOptions }[] = []
+  invokeScript: Record<string, InvokeOutcome> = {}
   cursor: CursorView | null = null
   state: AgentState | null = null
   point: { file: string; start: number; end: number } | null = null
@@ -111,6 +116,11 @@ export class FakeEditor implements EditorPort {
       setTimeout(() => resolve(script.exitCode), Math.max(0, script.ms - (Date.now() - started)))
     })
     return { output, running: true, exited }
+  }
+
+  async invoke(id: string, args: unknown[], options: InvokeOptions): Promise<InvokeOutcome> {
+    this.invoked.push({ id, args, options })
+    return this.invokeScript[id] ?? {}
   }
 
   /** The programmer types into a file. */

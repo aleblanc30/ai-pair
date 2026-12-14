@@ -175,6 +175,27 @@
           "scope": "application",
           "markdownDescription": "Ask in the Pair panel before running each command the agent plays in the terminal (`run`). Turning this off lets the agent run commands without its own permission prompt."
         },
+        "aiPair.invoke.allow": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "scope": "application",
+          "markdownDescription": "VS Code command ids the agent may `invoke` besides the built-in view and debug commands, each asked about in the Pair panel like a terminal command (unless `#aiPair.confirmCommands#` is off). An id ending in `*` matches by prefix, e.g. `jupyter.*`."
+        },
+        "aiPair.invoke.deny": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "scope": "application",
+          "markdownDescription": "VS Code command ids the agent may never `invoke`, even built-in or allowed ones. An id ending in `*` matches by prefix."
+        },
+        "aiPair.invoke.debugWaitMs": {
+          "type": "integer",
+          "default": 10000,
+          "minimum": 0,
+          "maximum": 120000,
+          "markdownDescription": "How long, in milliseconds, a debug command the agent invokes waits for the debugger to stop or end before the agent is told it's still running."
+        },
         "aiPair.workAheadBatches": {
           "type": "integer",
           "default": 2,

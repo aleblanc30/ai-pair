@@ -941,13 +941,18 @@ export function panelHtml(cspSource: string): string {
           runId = e.id;
           runConfirming = e.phase === "confirm";
           ui.run.className = "on" + (runConfirming ? " confirm" : "");
-          ui.runLabel.textContent = runConfirming ? "Allow this command in the terminal?" : "Running in the terminal…";
+          const inEditor = e.target === "editor";
+          ui.runLabel.textContent = runConfirming
+            ? (inEditor ? "Allow this VS Code command?" : "Allow this command in the terminal?")
+            : (inEditor ? "Running in VS Code…" : "Running in the terminal…");
           ui.runCmd.textContent = e.command;
           // Only a plain command has a program to allow: chained or piped ones could run anything.
           ui.runProgram.hidden = !e.program;
           if (e.program) {
             ui.runProgram.textContent = "Allow " + e.program;
-            ui.runProgram.dataset.tip = "Run it, and every " + e.program + " command without asking until the session ends";
+            ui.runProgram.dataset.tip = inEditor
+              ? "Run it, and " + e.program + " from now on, without asking until the session ends"
+              : "Run it, and every " + e.program + " command without asking until the session ends";
           }
           syncStatus();
           if (runConfirming) arrive(ui.run);
