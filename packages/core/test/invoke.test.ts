@@ -136,11 +136,15 @@ describe("invoke", () => {
     editor.invokeScript["workbench.action.debug.stepOver"] = { debug: { state: "stopped", reason: "step" } }
     await controller.start()
     await controller.read("a.ts")
-    await controller.step([{ do: [{ invoke: "workbench.action.debug.stepOver" }] }])
-    await controller.step([{ say: "A long sentence that takes a while to read out in full.", do: [{ point: { file: "a.ts", line: 1, text: "x" } }] }])
+    // The step plays for a while before its command, so the next batch is queued behind it.
+    await controller.step([{ say: "Let's step over this line and see.", do: [{ invoke: "workbench.action.debug.stepOver" }] }])
+    const queued = await controller.step([{ say: "A long sentence that takes a while to read out in full.", do: [{ point: { file: "a.ts", line: 1, text: "x" } }] }])
+    expect(queued.batches).toEqual([])
     const report = await until(controller.step([]))
     expect(report.batches).toHaveLength(1)
+    expect(report.batches[0]).toMatchObject({ id: 1, status: "completed" })
     expect(report.batches[0]!.invokes?.[0]?.debug?.state).toBe("stopped")
+    expect(report.submitted).toBeUndefined()
   })
 
   it("fails the batch when the command reports an error, and discards what follows", async () => {

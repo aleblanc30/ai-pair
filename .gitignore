@@ -6,3 +6,4 @@ dist-test/
 packages/vscode/LICENSE
 # Built by `npm run package`.
 *.vsix
+__pycache__/
