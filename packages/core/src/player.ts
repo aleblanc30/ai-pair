@@ -720,7 +720,7 @@ export class Player {
     try {
       await this.stage.editor.getText(file)
     } catch {
-      return fail("invalid_action", `There's no file ${this.stage.editor.displayPath(file)}, and Explain mode doesn't create files.`)
+      return fail("invalid_action", `There's no file ${this.displayPath(file)}, and Explain mode doesn't create files.`)
     }
     return undefined
   }
